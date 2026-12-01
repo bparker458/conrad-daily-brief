@@ -43,6 +43,31 @@ export interface SchemaHealth {
   probe?: string;
 }
 
+export interface MediaItemView {
+  id: string;
+  sourceName: string;
+  title: string;
+  url: string | null;
+  publishedAt: string;
+  durationSecs: number | null;
+  summary: string;
+  points: string[];
+  summaryStatus: "pending" | "done" | "failed";
+}
+
+export interface MediaView {
+  ready: boolean;
+  sources: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    siteUrl: string | null;
+    lastCheckedAt: string | null;
+    lastError: string | null;
+  }>;
+  items: MediaItemView[];
+}
+
 /** A section either loaded, or failed with a reason we show. Never silent. */
 export type Loaded<T> = { ok: true; data: T } | { ok: false; reason: string } | null;
 
@@ -111,6 +136,7 @@ export function useLedger() {
   const [numbers, setNumbers] = useState<Loaded<NumbersView>>(null);
   const [calendar, setCalendar] = useState<Loaded<CalendarView>>(null);
   const [docs, setDocs] = useState<Loaded<DocMeta[]>>(null);
+  const [media, setMedia] = useState<Loaded<MediaView>>(null);
   const [schema, setSchema] = useState<SchemaHealth | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
@@ -144,7 +170,7 @@ export function useLedger() {
   const fetchExtras = useCallback(async () => {
     const from = startOfDay(new Date());
     const to = addDays(from, 15);
-    const [n, c, d, h] = await Promise.all([
+    const [n, c, d, h, m] = await Promise.all([
       loadSection<NumbersView>("/api/numbers", "Numbers"),
       loadSection<CalendarView>(
         `/api/calendar?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(
@@ -154,10 +180,12 @@ export function useLedger() {
       ),
       loadSection<DocMeta[]>("/api/state-docs", "State docs"),
       loadSection<{ schema?: SchemaHealth }>("/api/health", "Health"),
+      loadSection<MediaView>("/api/media", "Feeds"),
     ]);
     setNumbers(n);
     setCalendar(c);
     setDocs(d);
+    setMedia(m);
     setSchema(h && h.ok ? h.data.schema ?? null : null);
   }, []);
 
@@ -437,6 +465,7 @@ export function useLedger() {
     numbers,
     calendar,
     docs,
+    media,
     schema,
     lastRefresh,
     refresh,

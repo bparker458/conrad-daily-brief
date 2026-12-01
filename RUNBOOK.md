@@ -191,3 +191,32 @@ steps on the card in a few seconds.
 
 Cost note: single user, a few dozen taps a month — pennies. No usage cap
 needed at this scale.
+
+## 10. Feed summaries ("From your feeds" on the dashboard)
+
+Podcast and YouTube episodes from the feeds in `media_sources`, each with a
+short summary written from the episode's title and show notes (not the
+audio). Uses the same `ANTHROPIC_API_KEY` as section 9.
+
+1. Run `supabase/005-media-feeds.sql` once in the Supabase SQL editor.
+   Additive only: two new tables, nothing existing changes.
+2. Add a feed: insert one row in `media_sources`, for example
+   `insert into media_sources (id, name, kind, feed_url, site_url) values
+   ('<slug>', '<Show name>', 'podcast', '<public RSS URL>', '<site>');`
+   A YouTube channel uses `kind = 'youtube'` and
+   `https://www.youtube.com/feeds/videos.xml?channel_id=UC...`. Shorts are
+   skipped unless `include_shorts = true`. Set `enabled = false` to pause.
+3. The scheduled function `netlify/functions/media-refresh.mts` runs daily at
+   13:30 UTC (5:30 AM Pacific in winter, 6:30 AM in summer) on the published
+   site. It pulls the last 7 days of episodes and summarizes new ones.
+   Netlify → Logs → Functions → `media-refresh` shows each run's report.
+4. To refresh by hand: `POST /api/media/refresh` with the Conrad bearer
+   secret. It keeps to ~8.5s; `pendingLeft: true` means call it again.
+5. Optional: `MEDIA_SUMMARY_MODEL` overrides the model (`claude-opus-5-5`).
+
+The dashboard only reads the tables. When a feed has not been checked for
+30 hours, or the last check failed, the section says so instead of showing
+old episodes as current.
+
+Cost note: one short model call per new episode, a few a week per show.
+
