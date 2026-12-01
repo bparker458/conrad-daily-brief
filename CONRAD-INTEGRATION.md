@@ -229,6 +229,19 @@ What this means for Conrad (Face B):
 - **Clearing.** When Brad and Conrad resolve an item, PATCH
   `{ "unsure": false, "conradNote": "" }` so the card returns to normal.
 
+## 9. Feed summaries (`/api/media`)
+
+`GET /api/media` → `{ ready, sources: [{ id, name, lastCheckedAt, lastError }],
+items: [{ sourceName, title, url, publishedAt, summary, points, summaryStatus }] }`
+for the last 7 days. Summaries are written from each episode's show notes,
+not the audio; pass them on as what the show covers, and the views in them
+as the hosts' views.
+
+`POST /api/media/refresh` (bearer secret) pulls new episodes and writes
+summaries that fit in ~8.5s. A daily scheduled function already does this
+before the morning brief, so call it only to nudge a late or failed run.
+`pendingLeft: true` means call again.
+
 ---
 
 ## Rules that keep the two faces honest

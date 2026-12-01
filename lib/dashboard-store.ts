@@ -415,3 +415,166 @@ function mapEvent(r: Record<string, unknown>): CalendarEvent {
     syncedAt: String(r.synced_at),
   };
 }
+
+/* ---------------------------------------------------------------- media */
+
+/**
+ * Media feeds (migration 005). The refresh job writes items and summaries;
+ * the dashboard reads them. Nothing here calls a model.
+ */
+
+export interface MediaSource {
+  id: string;
+  name: string;
+  kind: "podcast" | "youtube";
+  feedUrl: string;
+  siteUrl: string | null;
+  enabled: boolean;
+  includeShorts: boolean;
+  lookbackDays: number;
+  sortOrder: number;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+export interface MediaItem {
+  id: string;
+  sourceId: string;
+  title: string;
+  url: string | null;
+  publishedAt: string;
+  durationSecs: number | null;
+  description: string;
+  summary: string;
+  points: string[];
+  summaryStatus: "pending" | "done" | "failed";
+  summaryAttempts: number;
+  summaryError: string | null;
+  summarizedAt: string | null;
+}
+
+export async function listMediaSources(opts: { enabledOnly?: boolean } = {}): Promise<MediaSource[]> {
+  let q = db().from("media_sources").select("*").order("sort_order", { ascending: true });
+  if (opts.enabledOnly) q = q.eq("enabled", true);
+  const { data, error } = await q;
+  if (error) throw new Error(`media sources read failed: ${error.message}`);
+  return (data as Record<string, unknown>[]).map(mapMediaSource);
+}
+
+export async function markMediaSourceChecked(id: string, lastError: string | null): Promise<void> {
+  const { error } = await db()
+    .from("media_sources")
+    .update({ last_checked_at: new Date().toISOString(), last_error: lastError })
+    .eq("id", id);
+  if (error) throw new Error(`media source update failed: ${error.message}`);
+}
+
+/** Insert new items; rows whose id already exists are left untouched. */
+export async function insertMediaItems(
+  rows: Array<Pick<MediaItem, "id" | "sourceId" | "title" | "url" | "publishedAt" | "durationSecs" | "description">>
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const { data, error } = await db()
+    .from("media_items")
+    .upsert(
+      rows.map((r) => ({
+        id: r.id,
+        source_id: r.sourceId,
+        title: r.title,
+        url: r.url,
+        published_at: r.publishedAt,
+        duration_secs: r.durationSecs,
+        description: r.description,
+      })),
+      { onConflict: "id", ignoreDuplicates: true }
+    )
+    .select("id");
+  if (error) throw new Error(`media items write failed: ${error.message}`);
+  return (data ?? []).length;
+}
+
+export async function listPendingMedia(limit: number): Promise<MediaItem[]> {
+  const { data, error } = await db()
+    .from("media_items")
+    .select("*")
+    .eq("summary_status", "pending")
+    .order("published_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`media pending read failed: ${error.message}`);
+  return (data as Record<string, unknown>[]).map(mapMediaItem);
+}
+
+/** Gives up on an item after this many failed tries (each run tries once). */
+export const MEDIA_MAX_ATTEMPTS = 3;
+
+export async function saveMediaSummary(
+  item: Pick<MediaItem, "id" | "summaryAttempts">,
+  result:
+    | { ok: true; summary: string; points: string[]; model: string }
+    | { ok: false; error: string; retry: boolean }
+): Promise<void> {
+  const attempts = item.summaryAttempts + 1;
+  const patch = result.ok
+    ? {
+        summary: result.summary,
+        points: result.points,
+        summary_status: "done",
+        summary_attempts: attempts,
+        summary_error: null,
+        summary_model: result.model,
+        summarized_at: new Date().toISOString(),
+      }
+    : {
+        summary_status: result.retry && attempts < MEDIA_MAX_ATTEMPTS ? "pending" : "failed",
+        summary_attempts: attempts,
+        summary_error: result.error.slice(0, 300),
+      };
+  const { error } = await db().from("media_items").update(patch).eq("id", item.id);
+  if (error) throw new Error(`media summary write failed: ${error.message}`);
+}
+
+export async function listRecentMedia(sinceIso: string, limit: number): Promise<MediaItem[]> {
+  const { data, error } = await db()
+    .from("media_items")
+    .select("*")
+    .gte("published_at", sinceIso)
+    .order("published_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`media items read failed: ${error.message}`);
+  return (data as Record<string, unknown>[]).map(mapMediaItem);
+}
+
+function mapMediaSource(r: Record<string, unknown>): MediaSource {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    kind: r.kind === "youtube" ? "youtube" : "podcast",
+    feedUrl: String(r.feed_url),
+    siteUrl: (r.site_url as string) ?? null,
+    enabled: Boolean(r.enabled),
+    includeShorts: Boolean(r.include_shorts),
+    lookbackDays: Number(r.lookback_days ?? 7),
+    sortOrder: Number(r.sort_order ?? 0),
+    lastCheckedAt: (r.last_checked_at as string) ?? null,
+    lastError: (r.last_error as string) ?? null,
+  };
+}
+
+function mapMediaItem(r: Record<string, unknown>): MediaItem {
+  const status = String(r.summary_status ?? "pending");
+  return {
+    id: String(r.id),
+    sourceId: String(r.source_id),
+    title: String(r.title ?? ""),
+    url: (r.url as string) ?? null,
+    publishedAt: String(r.published_at),
+    durationSecs: r.duration_secs === null || r.duration_secs === undefined ? null : Number(r.duration_secs),
+    description: String(r.description ?? ""),
+    summary: String(r.summary ?? ""),
+    points: Array.isArray(r.points) ? (r.points as unknown[]).map(String) : [],
+    summaryStatus: status === "done" || status === "failed" ? status : "pending",
+    summaryAttempts: Number(r.summary_attempts ?? 0),
+    summaryError: (r.summary_error as string) ?? null,
+    summarizedAt: (r.summarized_at as string) ?? null,
+  };
+}

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { CalendarEvent } from "@/lib/types";
-import { useLedger, type ClientTask, type Loaded } from "./useLedger";
+import { useLedger, type ClientTask, type Loaded, type MediaView } from "./useLedger";
 import TaskCard, { areaNameOf } from "./TaskCard";
 import {
   addDays,
@@ -86,9 +86,85 @@ function EventRow({ e }: { e: CalendarEvent }) {
   );
 }
 
+function hoursSince(iso: string): number {
+  return Math.floor((Date.now() - Date.parse(iso)) / 3_600_000);
+}
+
+function durationLabel(secs: number | null): string | null {
+  if (!secs || secs < 60) return null;
+  const h = Math.floor(secs / 3600);
+  const m = Math.round((secs % 3600) / 60);
+  return h ? `${h} hr ${m} min` : `${m} min`;
+}
+
+/* From your feeds: episode summaries written earlier by the media refresh
+   job (lib/media-refresh.ts). A table read only; no model call here. */
+function MediaSection({ media }: { media: Loaded<MediaView> }) {
+  if (media === null) return <Note>Loading feeds&hellip;</Note>;
+  if (!media.ok) return <Note tone="red">Feeds unavailable. {media.reason}</Note>;
+  const { ready, sources, items } = media.data;
+  if (!ready) {
+    return (
+      <Note tone="amber">
+        Feeds are not set up yet. Run <code>supabase/005-media-feeds.sql</code> once in the Supabase SQL editor.
+      </Note>
+    );
+  }
+  if (sources.length === 0) return <Note>No feeds added yet.</Note>;
+  return (
+    <>
+      {sources.map((s) => {
+        if (s.lastCheckedAt === null) {
+          return <Note key={s.id} tone="amber">{s.name} has not been checked yet. The first refresh has not run.</Note>;
+        }
+        const hrs = hoursSince(s.lastCheckedAt);
+        if (hrs > 30) {
+          return <Note key={s.id} tone="amber">{s.name} was last checked {hrs} hours ago. The daily refresh may have stopped.</Note>;
+        }
+        if (s.lastError) {
+          return <Note key={s.id} tone="amber">{s.name} could not be read on the last check: {s.lastError}</Note>;
+        }
+        return null;
+      })}
+      {items.length === 0 && <Note>No new episodes in the last 7 days.</Note>}
+      {items.map((i) => {
+        const dur = durationLabel(i.durationSecs);
+        return (
+          <div key={i.id} className="mb-[7px] rounded-[11px] border border-line bg-paper px-[13px] py-[9px]">
+            <div className="text-[14px] font-semibold text-ink">
+              {i.url ? <a href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a> : i.title}
+            </div>
+            <div className="text-[11px] uppercase tracking-[0.03em] text-muted">
+              {i.sourceName} &middot; {new Date(i.publishedAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+              {dur && <> &middot; {dur}</>}
+            </div>
+            {i.summaryStatus === "done" && (
+              <>
+                <p className="mt-1.5 text-[13px] leading-snug text-ink">{i.summary}</p>
+                {i.points.length > 0 && (
+                  <ul className="mt-1 list-disc pl-[18px] text-[12.5px] leading-snug text-ink">
+                    {i.points.map((p, k) => <li key={k}>{p}</li>)}
+                  </ul>
+                )}
+              </>
+            )}
+            {i.summaryStatus === "pending" && <p className="mt-1.5 text-[12.5px] italic text-muted">Summary not written yet.</p>}
+            {i.summaryStatus === "failed" && <p className="mt-1.5 text-[12.5px] italic text-muted">Could not summarize this one. The link still works.</p>}
+          </div>
+        );
+      })}
+      {items.length > 0 && (
+        <div className="mx-0.5 text-[11px] text-muted">
+          Summaries come from each episode&rsquo;s title and show notes, not the full audio. Views are the hosts&rsquo;.
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Dashboard() {
   const ledger = useLedger();
-  const { areas, tasks, loaded, loadError, saved, pending, numbers, calendar, docs, schema, lastRefresh } = ledger;
+  const { areas, tasks, loaded, loadError, saved, pending, numbers, calendar, docs, media, schema, lastRefresh } = ledger;
 
   const [view, setView] = useState<string>("home"); // 'home' | areaId
   const [showAllOpen, setShowAllOpen] = useState(false);
@@ -461,6 +537,10 @@ export default function Dashboard() {
               ))}
             </>
           )}
+
+          {/* ── From your feeds (summaries written by the media refresh job) ── */}
+          <H2 right="last 7 days">From your feeds</H2>
+          <MediaSection media={media} />
 
           {/* ══════════════ 3. WHAT DID I GET DONE ══════════════ */}
           <H2 right={<a href="/done" className="text-navysoft underline">full history</a>}>What I got done</H2>
