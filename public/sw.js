@@ -12,7 +12,7 @@
    happened on 2026-09-20: the 09-14 deploy changed every chunk hash while
    VERSION sat at "cb-v2" from 09-11, so activate never purged the old shell
    and app/page-a6b632811c80f1c5.js went 404. Do not hard-code it again. */
-const VERSION = "cb-7c972a1b9d32";
+const VERSION = "cb-14a3ad863444";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-180.png"];
 
 self.addEventListener("install", (event) => {
