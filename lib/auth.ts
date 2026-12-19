@@ -67,12 +67,18 @@ export function authenticate(req: NextRequest): Caller | null {
  * so a weak value set by mistake cannot open the door.
  */
 export function authenticateCapture(req: NextRequest): Caller | "capture" | null {
+  const expected = process.env.CAPTURE_TOKEN || "";
+  // Brad's iPhone drops any Shortcuts request that carries an Authorization
+  // header (2026-12-19), so the Shortcut sends the key as X-Capture-Key.
+  const keyHeader = (req.headers.get("x-capture-key") || "").trim();
+  if (keyHeader) {
+    return expected.length >= 32 && safeEqual(keyHeader, expected) ? "capture" : null;
+  }
   const caller = authenticate(req);
   if (caller) return caller;
   const authz = req.headers.get("authorization") || "";
   if (!authz.startsWith("Bearer ")) return null;
   const token = authz.slice(7).trim();
-  const expected = process.env.CAPTURE_TOKEN || "";
   if (expected.length >= 32 && token && safeEqual(token, expected)) return "capture";
   return null;
 }
