@@ -115,6 +115,24 @@ export async function createCapture(input: {
   return mapCapture(data);
 }
 
+/**
+ * A double tap on the phone, or a Shortcut retry on a weak signal, sends the
+ * same words twice. Same body within the window = the same capture.
+ */
+export async function findRecentCapture(body: string, withinMs: number): Promise<Capture | null> {
+  const since = new Date(Date.now() - withinMs).toISOString();
+  const { data, error } = await db()
+    .from("captures")
+    .select("*")
+    .eq("body", body)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`capture lookup failed: ${error.message}`);
+  return data ? mapCapture(data) : null;
+}
+
 export async function listCaptures(status?: "pending" | "filed"): Promise<Capture[]> {
   let q = db().from("captures").select("*").order("created_at", { ascending: false });
   if (status) q = q.eq("status", status);
