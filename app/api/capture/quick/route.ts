@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "crypto";
 import { authenticateCapture, unauthorized, apiError } from "@/lib/auth";
 import { createCapture, findRecentCapture, NotConfiguredError } from "@/lib/dashboard-store";
 
@@ -20,8 +21,21 @@ const NO_STORE = { "Cache-Control": "no-store" };
  *
  * Answers plain text so the Shortcut's notification reads cleanly.
  */
+/**
+ * Brad's iPhone also drops Shortcuts requests whose headers carry any long
+ * value (tested 2026-12-19: random keys and plain-word keys alike), so the
+ * capture key may ride in the address as `k`. It is capture-only: it can add
+ * a note and nothing else. Header auth still works for every other caller.
+ */
+function queryKeyOk(req: NextRequest): boolean {
+  const k = (new URL(req.url).searchParams.get("k") || "").trim();
+  const expected = (process.env.CAPTURE_TOKEN || "").trim();
+  if (!k || expected.length < 32 || k.length !== expected.length) return false;
+  return timingSafeEqual(Buffer.from(k), Buffer.from(expected));
+}
+
 export async function GET(req: NextRequest) {
-  if (!authenticateCapture(req)) return unauthorized();
+  if (!queryKeyOk(req) && !authenticateCapture(req)) return unauthorized();
   try {
     const text = (new URL(req.url).searchParams.get("text") || "").trim();
     if (!text) return apiError("text is required", 400);
