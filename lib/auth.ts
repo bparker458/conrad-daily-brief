@@ -57,6 +57,26 @@ export function authenticate(req: NextRequest): Caller | null {
   return null;
 }
 
+/**
+ * The phone Shortcut's door, and only for POST /api/capture.
+ *
+ * CAPTURE_TOKEN is a separate, capture-only secret so the iPhone never holds
+ * CONRAD_API_SECRET (which can read and change every task). authenticate()
+ * still rejects this token everywhere else, because a bearer that is not the
+ * Conrad secret never falls through. Tokens under 32 characters are refused
+ * so a weak value set by mistake cannot open the door.
+ */
+export function authenticateCapture(req: NextRequest): Caller | "capture" | null {
+  const caller = authenticate(req);
+  if (caller) return caller;
+  const authz = req.headers.get("authorization") || "";
+  if (!authz.startsWith("Bearer ")) return null;
+  const token = authz.slice(7).trim();
+  const expected = process.env.CAPTURE_TOKEN || "";
+  if (expected.length >= 32 && token && safeEqual(token, expected)) return "capture";
+  return null;
+}
+
 export function unauthorized(): NextResponse {
   return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 }
